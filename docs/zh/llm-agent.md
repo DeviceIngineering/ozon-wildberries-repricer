@@ -31,6 +31,7 @@
    然后确认：`POST /briefing/ack {"agent":"<你的名字>"}`。谁已经了解过，可以在 `GET /briefing/acks` 中查看。
 1. **在任何操作之前** —— 先 `GET /context`。响应中包含：`context_version`、各项策略、
    SKU 状态（`sku_states`）以及生效中的决策（`active_decisions`）。全部读完。
+   如果只为单个店铺定价，用 `GET /stores/:id/pricing-view` 代替即可：其中有同样的版本号、限额、适用于该店铺的决策及其 SKU 的模式。
 2. **每次 `POST /stores/:id/prices` 都必须携带** `agent`（你的固定名字，
    例如 `"pricing-agent-gpt"`）以及第 1 步取得的 `context_version`。
    - 版本已过期（有人做出了新决策）→ `409 context_stale`，其中带有当前版本号以及 `changed` 中的变更清单。
@@ -80,6 +81,7 @@
 | 店铺列表 | `GET /stores` |
 | 店铺详情 | `GET /stores/:id` |
 | 店铺商品（价格、成本价、库存、毛利率、策略） | `GET /stores/:id/products?filter=on_sale&pageSize=100` |
+| 一次请求拿到店铺定价决策所需的一切 | `GET /stores/:id/pricing-view?filter=below_ref&format=compact` |
 | 按 SKU 的销售数据（需求） | `GET /stores/:id/sales?window=30` 或 `?offer_id=X&window=30` |
 | 调价器日志 | `GET /stores/:id/repricer-logs` |
 | 价格推送状态 | `GET /stores/:id/pending` |
@@ -117,8 +119,9 @@
 1. **先看全局：** `GET /health` → 哪些店铺是活跃的。
 2. **采集数据 —— 做窄查询。** 不要把整个目录拉下来：从有问题的条目入手，并且只请求需要的字段。
    ```
-   GET /stores/:id/products?filter=below_ref&fields=default&format=compact&pageSize=500
+   GET /stores/:id/pricing-view?filter=below_ref&format=compact&pageSize=500
    ```
+   响应中已经包含 `context_version`、限额、适用于该店铺的决策，以及带托管模式的商品，因此为该店铺定价之前不需要再单独请求 `GET /context`。计算之前先读 `decisions`。如果 `meta` 中有 `decisions_truncated`，请用 `GET /decisions?status=active&limit=500` 补读其余部分。
    常用过滤器：`below_ref`（价格低于基准价）、`no_cost`（无成本价 —— 保本价下限算不出来）、`promo`（参加促销中）、`errors`、`on_sale`。
    最近 30 天的需求已经在 `sales_30d` 字段里了；只有需要销售额和更长的日序列时才单独调 `GET /sales`。
 3. **在你这一侧计算**价格（综合考虑成本价、毛利率、需求、库存）。

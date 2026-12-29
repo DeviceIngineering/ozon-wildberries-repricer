@@ -418,7 +418,7 @@ There is also `scripts/simStrategy.cjs`, a Monte-Carlo simulation of the strateg
 ### What is not covered
 
 - **The fetchers** (`ozonFetcher`, `wbFetcher`, `yandexFetcher`, ~2100 lines) have no tests at all: they are network-bound and the repository contains no marketplace mocks.
-- **The routes** — the HTTP layer is untested; supertest is not among the dependencies.
+- **The routes** — the HTTP layer is untested except for `GET /stores/:id/pricing-view` (`routes/__tests__/pricing-view.test.mjs`).
 - **The scheduler** — neither the schedules, nor `runningJobs`, nor the "postpone promo exit while the repricer runs" rule.
 - **Governance** (`db/governance.cjs`) — context versioning, SKU ownership and the policy rails are **untested**, even though this is pure, branch-heavy, easily testable logic. It is the most conspicuous gap.
 - **`repricer.cjs`** as a whole (855 lines) — only the `lib/` functions it calls are covered.

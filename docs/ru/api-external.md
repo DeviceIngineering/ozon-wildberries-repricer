@@ -112,6 +112,29 @@ Authorization: Bearer <EXTERNAL_API_KEY>
 
 Формат по умолчанию не изменился — существующие агенты продолжают работать.
 
+#### `GET /stores/:id/pricing-view`
+Всё, что нужно перед решением о ценах одного магазина, одним запросом: версия контекста, лимиты, действующие решения и товары. Заменяет пару `GET /context` + `GET /stores/:id/products`. Только чтение.
+
+Query как у `/products`: `filter`, `sort`, `search`, `page`, `pageSize` (по умолчанию 100, ≤500), `fields`, `format=compact`. Без `fields` отдаётся набор `fields=default` из `/products` плюс `managed_by` и `strategy_type`. Список допустимых полей фиксирован; дополнительно можно запросить `name, old_price, ref_min_price, stocks_fbs, stocks_updated_at, in_experiment, visibility, is_quarantine, price_apply_status, price_apply_error, wb_price_base, wb_discount`.
+
+```json
+{ "data": { "context_version": 42,
+            "policies": { "price_change_max_pct": 15, "mass_change_limit": 200,
+                          "coinvest_share_ozon": 0.49, "require_floor": true },
+            "global_kill_switch": false,
+            "store": { "name": "OZON-A", "platform": "ozon", "repricer_enabled": 1,
+                       "strategy_kill_switch": 0, "tax_rate": 6, "min_margin_percent": 20 },
+            "decisions": [{ "id": 7, "kind": "policy", "author": "user", "title": "...",
+                            "scope": "all", "created_at": "..." }],
+            "products": { "cols": ["offer_id", "price", "..."], "rows": [["SKU-0001", "1035", "..."]] } },
+  "meta": { "total": 37, "page": 1, "pageSize": 100, "has_more": false, "format": "compact" } }
+```
+
+- `context_version` передавайте в `POST /stores/:id/prices` как обычно.
+- `decisions` — активные решения этого магазина (`scope: "store"`) и общие (`scope: "all"`), до 100 свежих; если их больше, в `meta` будет `decisions_truncated: true` — тогда читайте `GET /decisions`.
+- Следующие страницы товаров дешевле брать из `/products`: контекст повторять незачем.
+- Чего здесь нет: режимы SKU в других магазинах, причина заморозки, подтверждения агентов. За ними — `GET /context`.
+
 #### `GET /stores/:id/sales?window=30`
 Дневные продажи. Без `offer_id` — топ-продавцы за окно; с `offer_id` — дневной ряд по SKU. `window` ≤ 90.
 
@@ -191,7 +214,7 @@ Kill-switch магазина: `{ "enabled": true }` — остановить э�
 ## 4. Типичный цикл агента
 
 1. `GET /health` — жив ли сервис, какие магазины.
-2. `GET /stores/:id/products?filter=on_sale` + `GET /stores/:id/sales?window=30` — собрать состояние и спрос.
+2. `GET /stores/:id/pricing-view?filter=on_sale&format=compact` — контекст, лимиты и товары одним запросом; `GET /stores/:id/sales?window=30` — если нужен ряд продаж.
 3. Рассчитать цены во внешнем сервисе.
 4. `POST /stores/:id/prices` с `dry_run: true` — проверить расчёт.
 5. `POST /stores/:id/prices` (`dry_run: false`) — отправить. Цена станет эталоном, репрайсер её держит.

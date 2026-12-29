@@ -112,6 +112,29 @@ Base URL：`https://<host>/api/ext/v1`
 
 默认格式保持不变 —— 已有的 Agent 无需改动即可继续工作。
 
+#### `GET /stores/:id/pricing-view`
+为单个店铺定价之前所需的一切，一次请求拿全：上下文版本、限额、生效中的决策以及商品。取代 `GET /context` + `GET /stores/:id/products` 这一对请求。只读。
+
+Query 与 `/products` 相同：`filter`、`sort`、`search`、`page`、`pageSize`（默认 100，≤500）、`fields`、`format=compact`。不传 `fields` 时，返回 `/products` 的 `fields=default` 字段集，外加 `managed_by` 和 `strategy_type`。允许的字段是固定列表；还可以请求 `name, old_price, ref_min_price, stocks_fbs, stocks_updated_at, in_experiment, visibility, is_quarantine, price_apply_status, price_apply_error, wb_price_base, wb_discount`。
+
+```json
+{ "data": { "context_version": 42,
+            "policies": { "price_change_max_pct": 15, "mass_change_limit": 200,
+                          "coinvest_share_ozon": 0.49, "require_floor": true },
+            "global_kill_switch": false,
+            "store": { "name": "OZON-A", "platform": "ozon", "repricer_enabled": 1,
+                       "strategy_kill_switch": 0, "tax_rate": 6, "min_margin_percent": 20 },
+            "decisions": [{ "id": 7, "kind": "policy", "author": "user", "title": "...",
+                            "scope": "all", "created_at": "..." }],
+            "products": { "cols": ["offer_id", "price", "..."], "rows": [["SKU-0001", "1035", "..."]] } },
+  "meta": { "total": 37, "page": 1, "pageSize": 100, "has_more": false, "format": "compact" } }
+```
+
+- `context_version` 照常传给 `POST /stores/:id/prices`。
+- `decisions` 包含本店铺的有效决策（`scope: "store"`）和全局决策（`scope: "all"`），最多取最新的 100 条；超出时 `meta` 中会有 `decisions_truncated: true`，此时请读 `GET /decisions`。
+- 后续的商品页请从 `/products` 获取：没有必要重复上下文。
+- 这里不包含：SKU 在其他店铺的模式、冻结原因、Agent 确认记录。这些在 `GET /context` 中。
+
 #### `GET /stores/:id/sales?window=30`
 按天的销售数据。不传 `offer_id` —— 返回窗口内的畅销榜；传 `offer_id` —— 返回该 SKU 的日序列。`window` ≤ 90。
 
@@ -191,7 +214,7 @@ Base URL：`https://<host>/api/ext/v1`
 ## 4. Agent 的典型工作循环
 
 1. `GET /health` —— 服务是否存活，有哪些店铺。
-2. `GET /stores/:id/products?filter=on_sale` + `GET /stores/:id/sales?window=30` —— 采集当前状态与需求。
+2. `GET /stores/:id/pricing-view?filter=on_sale&format=compact` —— 一次请求拿到上下文、限额和商品；需要销售序列时再调 `GET /stores/:id/sales?window=30`。
 3. 在外部服务中计算价格。
 4. `POST /stores/:id/prices` 带 `dry_run: true` —— 校验计算结果。
 5. `POST /stores/:id/prices`（`dry_run: false`）—— 正式推送。价格会成为基准价，由调价器守住。

@@ -418,7 +418,7 @@ HTTP 中，客户端读取资源得到 `ETag`，写入时带上 `If-Match: <etag
 ### 未覆盖
 
 - **抓取器**（`ozonFetcher`、`wbFetcher`、`yandexFetcher`，约 2100 行）完全没有测试：它们依赖网络，而仓库中没有平台的 mock。
-- **路由层** —— HTTP 层未做测试，依赖中也没有 supertest。
+- **路由** —— HTTP 层没有测试，只有 `GET /stores/:id/pricing-view` 例外（`routes/__tests__/pricing-view.test.mjs`）。
 - **调度器** —— 计划表、`runningJobs`、以及「调价器运行时顺延退出活动」的规则均未测试。
 - **治理层**（`db/governance.cjs`）—— 上下文版本控制、SKU 归属与策略护栏**没有测试**，尽管这是分支密集、极易测试的纯逻辑。这是覆盖率上最显眼的缺口。
 - **`repricer.cjs` 整体**（855 行）—— 只有它调用的 `lib/` 函数被覆盖。
