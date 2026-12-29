@@ -51,13 +51,16 @@ function addDecision({ author, kind = 'decision', title, body = null, store_id =
     const version = bumpContextVersion();
     return { id: r.lastInsertRowid, context_version: version };
 }
-function listDecisions({ status = 'active', limit = 100 } = {}) {
+function listDecisions({ status = 'active', limit = 100, storeId = null } = {}) {
     // scope: store_id задан → решение про конкретный магазин; NULL → про все магазины.
     const base = `SELECT d.*, s.name store_name, s.platform store_platform
         FROM agent_decisions d LEFT JOIN stores s ON s.id = d.store_id`;
-    const rows = status
-        ? db.prepare(`${base} WHERE d.status = ? ORDER BY d.id DESC LIMIT ?`).all(status, limit)
-        : db.prepare(`${base} ORDER BY d.id DESC LIMIT ?`).all(limit);
+    const where = [], params = [];
+    if (status) { where.push('d.status = ?'); params.push(status); }
+    // storeId narrows to what applies to one store: its own decisions plus global ones.
+    if (storeId) { where.push('(d.store_id IS NULL OR d.store_id = ?)'); params.push(storeId); }
+    const cond = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const rows = db.prepare(`${base} ${cond} ORDER BY d.id DESC LIMIT ?`).all(...params, limit);
     return rows.map((r) => ({
         ...r,
         skus: r.skus_json ? JSON.parse(r.skus_json) : null,
@@ -103,6 +106,24 @@ function getContext() {
         active_decisions: listDecisions({ status: 'active' }),
         acks: db.prepare('SELECT agent, context_version, acked_at FROM agent_acks ORDER BY acked_at DESC').all(),
         contract: 'Перед действиями: GET /context. Каждый POST /stores/:id/prices обязан содержать context_version и agent (имя агента). Устаревшая версия → 409 с этим же контекстом. SKU в режиме disposal неизменяемы; experiment/liquidation меняет только владелец (managed_by). Прибыль не считать самим — GET /stores/:id/pnl.',
+    };
+}
+
+/**
+ * The part of getContext() that bears on pricing one store: the version a price
+ * write must quote, the numeric limits it will be checked against, and the
+ * decisions that apply to that store. SKU ownership is left out on purpose —
+ * the caller returns it on the product rows, where it does not need a join.
+ */
+function getStorePricingContext(storeId, { decisionLimit = 100 } = {}) {
+    const { price_change_max_pct, mass_change_limit, coinvest_share_ozon, require_floor } = getPolicies();
+    // One extra row tells us whether the list was cut, without a second query.
+    const found = listDecisions({ status: 'active', limit: decisionLimit + 1, storeId });
+    return {
+        context_version: getContextVersion(),
+        policies: { price_change_max_pct, mass_change_limit, coinvest_share_ozon, require_floor },
+        decisions: found.slice(0, decisionLimit).map((d) => ({ ...d, scope: d.store_id ? 'store' : 'all' })),
+        decisions_truncated: found.length > decisionLimit,
     };
 }
 
@@ -263,7 +284,7 @@ function getBriefing() {
 
 module.exports = {
     getContextChanges,
-    getContextVersion, bumpContextVersion, getPolicies, getContext,
+    getContextVersion, bumpContextVersion, getPolicies, getContext, getStorePricingContext,
     addDecision, listDecisions, closeDecision,
     setManagementMode, getManagedSkus, validatePriceUpdates,
     getBriefing, ackBriefing, listAcks,

@@ -14,6 +14,12 @@ versions follow [Semantic Versioning](https://semver.org/).
   returns `rejected_count`, and `valid_updates` counts only accepted items.
 
 ### Added
+- **`GET /stores/:id/pricing-view` on the external API.** The context version,
+  policy limits, decisions in force and products of one store in a single
+  read-only response, so an agent no longer needs `GET /context` and
+  `GET /products` separately before pricing a store. Takes the `/products`
+  parameters, including `fields=` and `format=compact`; 100 products by default,
+  500 max. Existing responses are unchanged.
 - **Context-saving parameters on the external API.** Everything this API returns
   is read by a language model and paid for in tokens; a 1 000-SKU catalogue in
   the old shape was ~258 000 tokens and did not fit in a context window at all.

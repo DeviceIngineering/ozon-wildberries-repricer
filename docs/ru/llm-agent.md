@@ -31,6 +31,7 @@
    и подтверди: `POST /briefing/ack {"agent":"<твоё имя>"}`. Кто в курсе — видно в `GET /briefing/acks`.
 1. **Перед любыми действиями** — `GET /context`. В ответе: `context_version`, политики,
    состояния SKU (`sku_states`) и активные решения (`active_decisions`). Прочитай всё.
+   Если работаешь с ценами одного магазина, вместо этого достаточно `GET /stores/:id/pricing-view`: там та же версия, лимиты, решения для магазина и режимы его SKU.
 2. **Каждый `POST /stores/:id/prices` обязан содержать** `agent` (твоё постоянное имя,
    например `"pricing-agent-gpt"`) и `context_version` из шага 1.
    - Версия устарела (кто-то принял новое решение) → `409 context_stale` с текущей версией и списком изменений в `changed`.
@@ -80,6 +81,7 @@
 | Список магазинов | `GET /stores` |
 | Детали магазина | `GET /stores/:id` |
 | Товары магазина (цены, себест, остатки, маржа, стратегия) | `GET /stores/:id/products?filter=on_sale&pageSize=100` |
+| Всё для решения о ценах магазина одним запросом | `GET /stores/:id/pricing-view?filter=below_ref&format=compact` |
 | Продажи по SKU (спрос) | `GET /stores/:id/sales?window=30` или `?offer_id=X&window=30` |
 | Лог репрайсера | `GET /stores/:id/repricer-logs` |
 | Статус отправок цен | `GET /stores/:id/pending` |
@@ -117,8 +119,9 @@
 1. **Осмотрись:** `GET /health` → какие магазины активны.
 2. **Собери данные — узко.** Не тяни весь каталог: начни с проблемных позиций и запрашивай только нужные поля.
    ```
-   GET /stores/:id/products?filter=below_ref&fields=default&format=compact&pageSize=500
+   GET /stores/:id/pricing-view?filter=below_ref&format=compact&pageSize=500
    ```
+   В ответе уже есть `context_version`, лимиты, решения для этого магазина и товары с режимом владения — отдельный `GET /context` перед ценами этого магазина не нужен. Прочитай `decisions` до расчёта. Если в `meta` стоит `decisions_truncated`, дочитай `GET /decisions?status=active&limit=500`.
    Полезные фильтры: `below_ref` (цена ниже эталона), `no_cost` (нет себестоимости — floor не считается), `promo` (в акции), `errors`, `on_sale`.
    Спрос за 30 дней уже есть в поле `sales_30d`; отдельный `GET /sales` нужен только ради выручки и длины ряда.
 3. **Рассчитай** цены на своей стороне (с учётом себестоимости, маржи, спроса, остатков).

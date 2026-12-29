@@ -112,6 +112,29 @@ Measured on live data (500 products in the response):
 
 The default format has not changed — existing agents keep working.
 
+#### `GET /stores/:id/pricing-view`
+Everything needed before pricing one store, in one request: the context version, the limits, the decisions in force and the products. Replaces the pair `GET /context` + `GET /stores/:id/products`. Read-only.
+
+Query as in `/products`: `filter`, `sort`, `search`, `page`, `pageSize` (100 by default, ≤500), `fields`, `format=compact`. Without `fields` you get the `/products` `fields=default` set plus `managed_by` and `strategy_type`. The list of allowed fields is fixed; you can also ask for `name, old_price, ref_min_price, stocks_fbs, stocks_updated_at, in_experiment, visibility, is_quarantine, price_apply_status, price_apply_error, wb_price_base, wb_discount`.
+
+```json
+{ "data": { "context_version": 42,
+            "policies": { "price_change_max_pct": 15, "mass_change_limit": 200,
+                          "coinvest_share_ozon": 0.49, "require_floor": true },
+            "global_kill_switch": false,
+            "store": { "name": "OZON-A", "platform": "ozon", "repricer_enabled": 1,
+                       "strategy_kill_switch": 0, "tax_rate": 6, "min_margin_percent": 20 },
+            "decisions": [{ "id": 7, "kind": "policy", "author": "user", "title": "...",
+                            "scope": "all", "created_at": "..." }],
+            "products": { "cols": ["offer_id", "price", "..."], "rows": [["SKU-0001", "1035", "..."]] } },
+  "meta": { "total": 37, "page": 1, "pageSize": 100, "has_more": false, "format": "compact" } }
+```
+
+- Pass `context_version` to `POST /stores/:id/prices` as usual.
+- `decisions` holds the active decisions for this store (`scope: "store"`) and the global ones (`scope: "all"`), up to the 100 most recent; if there are more, `meta` carries `decisions_truncated: true` — read `GET /decisions` then.
+- Take further product pages from `/products`: there is no need to repeat the context.
+- Not included: SKU modes in other stores, the freeze reason, agent acknowledgements. Those are in `GET /context`.
+
 #### `GET /stores/:id/sales?window=30`
 Daily sales. Without `offer_id` — the top sellers over the window; with `offer_id` — the daily series for that SKU. `window` ≤ 90.
 
@@ -191,7 +214,7 @@ Repricer settings only. Allowed fields: `repricer_enabled`, `repricer_interval_m
 ## 4. A typical agent cycle
 
 1. `GET /health` — is the service alive, and which stores exist.
-2. `GET /stores/:id/products?filter=on_sale` + `GET /stores/:id/sales?window=30` — gather state and demand.
+2. `GET /stores/:id/pricing-view?filter=on_sale&format=compact` — context, limits and products in one request; `GET /stores/:id/sales?window=30` if you need the sales series.
 3. Compute prices in the external service.
 4. `POST /stores/:id/prices` with `dry_run: true` — verify the computation.
 5. `POST /stores/:id/prices` (`dry_run: false`) — push. The price becomes the reference and the repricer holds it.

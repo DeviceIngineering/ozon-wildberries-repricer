@@ -31,6 +31,7 @@ SEVERAL agents plus the human user work on this project. So that nobody breaks a
    and confirm with `POST /briefing/ack {"agent":"<your name>"}`. `GET /briefing/acks` shows who is up to date.
 1. **Before doing anything** — `GET /context`. The response carries `context_version`, the policies,
    the SKU states (`sku_states`), and the active decisions (`active_decisions`). Read all of it.
+   When you are pricing a single store, `GET /stores/:id/pricing-view` is enough instead: it has the same version, the limits, the decisions for that store and the modes of its SKUs.
 2. **Every `POST /stores/:id/prices` must include** `agent` (your permanent name,
    e.g. `"pricing-agent-gpt"`) and the `context_version` from step 1.
    - Stale version (someone made a new decision) → `409 context_stale`, carrying the current version and the list of changes in `changed`.
@@ -80,6 +81,7 @@ SEVERAL agents plus the human user work on this project. So that nobody breaks a
 | List stores | `GET /stores` |
 | Store details | `GET /stores/:id` |
 | Store products (prices, cost, stock, margin, strategy) | `GET /stores/:id/products?filter=on_sale&pageSize=100` |
+| Everything for a store's pricing decision in one request | `GET /stores/:id/pricing-view?filter=below_ref&format=compact` |
 | Sales per SKU (demand) | `GET /stores/:id/sales?window=30` or `?offer_id=X&window=30` |
 | Repricer log | `GET /stores/:id/repricer-logs` |
 | Status of price pushes | `GET /stores/:id/pending` |
@@ -117,8 +119,9 @@ Useful product `filter` values: `on_sale`, `below_ref` (price below the referenc
 1. **Look around:** `GET /health` → which stores are active.
 2. **Gather data — narrowly.** Do not pull the whole catalog: start with the problem items and ask only for the fields you need.
    ```
-   GET /stores/:id/products?filter=below_ref&fields=default&format=compact&pageSize=500
+   GET /stores/:id/pricing-view?filter=below_ref&format=compact&pageSize=500
    ```
+   The response already carries `context_version`, the limits, the decisions for this store and the products with their ownership mode, so no separate `GET /context` is needed before pricing this store. Read `decisions` before you compute. If `meta` has `decisions_truncated`, read the rest from `GET /decisions?status=active&limit=500`.
    Useful filters: `below_ref` (price below the reference price), `no_cost` (no cost price — the price floor cannot be computed), `promo` (in a promotion), `errors`, `on_sale`.
    Demand over the last 30 days is already in the `sales_30d` field; a separate `GET /sales` is only needed for revenue and for the length of the series.
 3. **Compute** prices on your side (accounting for cost price, margin, demand, stock).

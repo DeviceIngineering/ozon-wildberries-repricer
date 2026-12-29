@@ -276,6 +276,48 @@ router.get('/stores/:id/products', wrap(async (req, res) => {
     });
 }));
 
+// GET /stores/:id/pricing-view — everything needed before pricing one store, in
+// one read: what /context and /products are otherwise fetched separately for.
+// Read-only. Takes the /products parameters: filter, sort, search, page,
+// pageSize (100 by default, 500 max), fields, format=compact.
+// No timestamps of its own in the body: they would change the ETag every call.
+router.get('/stores/:id/pricing-view', wrap(async (req, res) => {
+    const s = await db.getStoreById(req.params.id);
+    if (!s) return res.status(404).json({ error: 'Store not found', code: 'not_found' });
+
+    // Context first, products second. If something changes in between, the agent
+    // holds the older version and its write is refused with 409; the other order
+    // would pair a fresh version with stale rows.
+    const ctx = db.getStorePricingContext(s.id);
+
+    const { sort, search, filter, format } = req.query;
+    // The lower bound matters: SQLite reads a negative LIMIT as "no limit".
+    const pageSize = Math.min(500, Math.max(1, parseInt(req.query.pageSize, 10) || 100));
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const result = await db.getStoreProductsPaginated(s.id, { page, pageSize, sort, search, filter });
+
+    const fields = proj.parseFields(req.query.fields || 'default', proj.PRICING_VIEW_ALLOWED, proj.PRICING_VIEW_FIELDS);
+    const { payload } = proj.shape(result.items, { fields, format });
+    const [store] = proj.project([s], proj.STORE_AGENT_FIELDS.filter((f) => f !== 'id'));
+
+    res.json({
+        data: {
+            context_version: ctx.context_version,
+            policies: ctx.policies,
+            global_kill_switch: db.getAppSetting('strategy_kill_switch', '0') === '1',
+            store,
+            decisions: proj.project(ctx.decisions, proj.DECISION_FIELDS),
+            products: payload,
+        },
+        meta: {
+            total: result.total, page, pageSize,
+            has_more: page * pageSize < result.total,
+            ...(ctx.decisions_truncated ? { decisions_truncated: true } : {}),
+            ...(format === 'compact' ? { format: 'compact' } : {}),
+        },
+    });
+}));
+
 // GET /stores/:id/sales?window=30 — дневные продажи (для оценки спроса)
 router.get('/stores/:id/sales', wrap(async (req, res) => {
     const s = await db.getStoreById(req.params.id);
